@@ -1,461 +1,232 @@
-<div align="center">
+# Course Distiller
 
-# 📚 Distillation Course Online
+**English** | [Tiếng Việt](README.vi.md)
 
-### Transform Raw Courses into Structured Knowledge
+Course Distiller is a Python command-line tool that turns a folder of course files into written study notes. It transcribes video and audio on your own machine, extracts text from documents, slides, notebooks, code and images, then asks a language model to write a note for each lesson and six course-level summaries. The result is a set of Markdown files and a simple HTML site.
 
-[![Python](https://img.shields.io/badge/Python-3.10+-blue?style=for-the-badge&logo=python&logoColor=white)](https://python.org)
-[![License](https://img.shields.io/badge/License-MIT-green?style=for-the-badge)](LICENSE)
-[![GitHub Stars](https://img.shields.io/github/stars/iamHTV/Distillation-Course-Online?style=for-the-badge&logo=github)](https://github.com/iamHTV/Distillation-Course-Online)
+It is for people who download or record courses, do not have time to watch everything, and are comfortable with a terminal. The generated notes are in Vietnamese, with technical terms kept in English.
 
-**Distillation Course Online** là công cụ chưng cất kiến thức từ khoá học đa phương thức — đưa folder khoá học vào, nhận bộ ghi chú HTML đầy đủ, có sơ đồ quy trình, tương tác, và sẵn sàng để học.
+> **Status:** early version (0.1.0). Please read [Limitations](#limitations) before running it on a large course, especially if your course relies on PDFs.
 
-[🎯 Tính năng](#-tính-năng) • [🚀 Cài đặt](#-cài-đặt) • [📖 Sử dụng](#-sử-dụng) • [🏗️ Kiến trúc](#️-kiến-trúc) • [🤝 Đóng góp](#-đóng-góp)
+## The problem it solves
 
-</div>
+A course is usually spread over hours of video plus slides, worksheets and code. That makes it hard to search, skim or review. Course Distiller turns the recordings into text and the text into structured notes, so you can see what a course covers, decide which lessons to watch in full, and look things up later.
 
----
+## How it works
 
-## 🎯 Tính năng
+There are six stages, split over two commands. `process` needs no language model. `analyze` does.
 
-### Core Capabilities
-
-| Tính năng | Mô tả |
-|-----------|-------|
-| 🎬 **Video → Text** | Transcribe video/audio sang text bằng Whisper (local, không cần cloud) |
-| 📄 **Document Extraction** | Đọc PDF, DOCX, PPTX, TXT, Markdown, XLSX |
-| 🖼️ **Image OCR** | Trích xuất text từ ảnh bằng Tesseract/WinOCR |
-| 🤖 **AI Analysis** | Phân tích sâu từng bài học với LLM (Ollama/OpenAI) |
-| 🔗 **Wikilinks** | Tự động nối liên hệ giữa các bài học |
-| 🌐 **HTML Output** | Render notes ra HTML đẹp, mở browser là đọc được |
-| 📊 **Course Map** | Bản đồ kiến thức, key concepts, highlights |
-
-### HTML Output Features
-
-- 🎨 **Dark theme** hiện đại, chuyên nghiệp
-- 📱 **Responsive** - hoạt động trên mọi thiết bị
-- 🗂️ **Sidebar navigation** - dễ dàng di chuyển giữa các section
-- 📈 **Flowcharts & Diagrams** - sơ đồ quy trình trực quan (Mermaid.js)
-- ✅ **Interactive Checklist** - theo dõi tiến độ học tập
-- 🔄 **Tabs & Accordions** - tổ chức nội dung gọn gàng
-- 📊 **Progress Bar** - biết mình đã học được bao nhiêu
-
-### Supported Content Types
-
-```
-📁 Input                          📄 Output
-├── 🎬 Video (.mp4, .mkv, .avi)   ├── 📝 Transcript (.srt, .txt)
-├── 🔊 Audio (.mp3, .wav, .m4a)   ├── 📚 Lesson Notes (.md)
-├── 📄 PDF (.pdf)                  ├── 🗺️ Course Map (.md)
-├── 📝 DOCX (.docx)               ├── 💡 Key Concepts (.md)
-├── 📊 PPTX (.pptx)               ├── ⭐ Highlights (.md)
-├── 📊 XLSX (.xlsx)               ├── 📖 Study Guide (.md)
-├── 🖼️ Images (.png, .jpg)        ├── ❓ Open Questions (.md)
-└── 💻 Code (.py, .js, .ipynb)    └── 🌐 HTML Dashboard
+```mermaid
+flowchart LR
+    subgraph process
+        B[Scan] --> C[Extract]
+        C --> D[Normalize]
+    end
+    subgraph analyze
+        E[Analyze lessons] --> F[Synthesize course]
+        F --> G[Render]
+    end
+    A[Course folder] --> B
+    D --> E
+    G --> H[Markdown and HTML]
 ```
 
----
+1. **Scan** finds the files, sorts them by type, and detects chapters and lesson numbers from names such as `01-intro.mp4` or `Module 2`.
+2. **Extract** gets the text out of each file. It uses an existing `.srt` or `.vtt` subtitle with the same name as the recording when there is one, and Whisper otherwise.
+3. **Normalize** writes one Markdown file per item, with metadata. Each video or audio file becomes a lesson; everything else is stored as supplementary material.
+4. **Analyze** sends each lesson to the language model and saves a note: summary, key concepts, detailed notes, examples, things to apply, open questions and links to other lessons.
+5. **Synthesize** creates the overview, course map, key concepts, highlights, study guide and open questions.
+6. **Render** converts the Markdown notes to HTML pages with a sidebar.
 
-## 🚀 Cài đặt
+| Input | Extensions | Read with |
+|---|---|---|
+| Video | `.mp4` `.mkv` `.avi` `.mov` `.webm` `.flv` `.wmv` | faster-whisper |
+| Audio | `.mp3` `.wav` `.flac` `.ogg` `.m4a` `.aac` | faster-whisper |
+| Documents | `.docx` `.pptx` `.txt` `.md` `.rst` (`.pdf`: see [Limitations](#limitations)) | python-docx, python-pptx, plain text |
+| Images | `.png` `.jpg` `.jpeg` `.gif` `.bmp` `.webp` `.tiff` | Tesseract OCR (English and Vietnamese) |
+| Notebooks | `.ipynb` | nbformat |
+| Code and data | `.py` `.js` `.ts` `.java` `.sql` `.html` `.json` and others listed in [`config.py`](config.py) | plain text |
 
-### Yêu cầu hệ thống
+## Requirements
 
-| Requirement | Version | Ghi chú |
-|-------------|---------|---------|
-| Python | 3.10+ | Cần cho async features |
-| FFmpeg | Latest | Đã cài trong PATH |
-| Ollama | Latest | Optional, cho AI analysis |
-| Tesseract | 5.0+ | Optional, cho image OCR |
+- **Python 3.12 or newer.** The code uses f-string syntax that older versions reject.
+- **A language model**, only for `analyze`: either [Ollama](https://ollama.com/) running locally, or any server with an OpenAI-compatible chat completions API.
+- **[Tesseract](https://github.com/tesseract-ocr/tesseract)** with the `eng` and `vie` language data, only if you want text from images.
+- **[FFmpeg](https://ffmpeg.org/)** on your `PATH`, only to resume a transcription that was interrupted partway through a file.
 
-### Bước 1: Clone repository
+Whisper model files are downloaded the first time you use each model size.
+
+## Installation
 
 ```bash
-git clone https://github.com/iamHTV/Distillation-Course-Online.git
-cd Distillation-Course-Online
-```
-
-### Bước 2: Tạo virtual environment
-
-```bash
+git clone https://github.com/iamHTV/course-distiller.git
+cd course-distiller
 python -m venv venv
+```
 
-# Windows
-venv\Scripts\activate
+Activate the environment:
 
-# macOS/Linux
+```bash
+# Windows PowerShell
+venv\Scripts\Activate.ps1
+
+# macOS / Linux
 source venv/bin/activate
 ```
 
-### Bước 3: Install dependencies
+Install the packages. The repository has no `requirements.txt` yet, so list them directly:
 
 ```bash
-pip install -r requirements.txt
+pip install faster-whisper "av<19" pymupdf python-docx python-pptx pytesseract Pillow nbformat chardet click markdown psutil
 ```
 
-### Bước 4: Cài FFmpeg
+The `av<19` pin matters: PyAV 19 removed an argument that faster-whisper 1.2.1 still uses, and every transcription fails without the pin.
 
-**Windows (winget):**
-```bash
-winget install ffmpeg
-```
-
-**macOS (brew):**
-```bash
-brew install ffmpeg
-```
-
-**Ubuntu/Debian:**
-```bash
-sudo apt update && sudo apt install ffmpeg
-```
-
-### Bước 5: (Optional) Cài Ollama cho AI Analysis
+If you plan to use Ollama, download the default model:
 
 ```bash
-# Install Ollama
-curl -fsSL https://ollama.ai/install.sh | sh
-
-# Pull model
 ollama pull qwen2.5:14b
-
-# Start server
-ollama serve
 ```
 
----
+## Quick start
 
-## 📖 Sử dụng
-
-### Scan - Xem cấu trúc khoá học
+Put the path in quotes if it contains spaces.
 
 ```bash
-python cli.py scan "D:/Courses/Your-Course"
+# 1. See what the tool finds. Nothing is written.
+python cli.py scan "path/to/course"
+
+# 2. Extract and transcribe. Run it twice (see the note below).
+python cli.py process "path/to/course"
+python cli.py process "path/to/course"
+
+# 3. Write the notes, with Ollama running.
+python cli.py analyze "path/to/course"
 ```
 
-Output:
-```
-📚 Course: Your-Course
-   Structure: flat (depth=1)
-   Total files: 21
-   Lessons (video/audio): 17
-   Documents: 4
-```
+Then open `path/to/course/_distilled/html/index.html` in a browser.
 
-### Process - Trích xuất nội dung (không cần AI)
+**Why twice?** On the first run, each newly transcribed file is saved correctly but then reported as failed with the error `'language'`, and is left out of the lessons. The second run finds the saved transcripts and adds them without transcribing again.
+
+## Usage
+
+| Command | What it does | Options |
+|---|---|---|
+| `scan COURSE_PATH` | Lists files, chapters and lesson order | none |
+| `process COURSE_PATH` | Stages 1 to 3 | `--whisper-model` |
+| `analyze COURSE_PATH` | Stages 4 to 6; needs `process` first | `--llm`, `--llm-model`, `--llm-url`, `--llm-key` |
+| `status COURSE_PATH` | Shows which stages have finished | none |
+
+Run `python cli.py COMMAND --help` for the built-in help.
+
+**Choose a Whisper model.** The default is `tiny`, the smallest and least accurate. Larger ones (`base`, `small`, `medium`, `large-v2`, `large-v3`) need more memory and time.
 
 ```bash
-python cli.py process "D:/Courses/Your-Course"
+python cli.py process "path/to/course" --whisper-model small
 ```
 
-Stage 1+2+3: Scan → Extract (video transcribe) → Normalize
-
-⏱️ **Thời gian:** ~20-30 phút/video trên CPU
-
-### Analyze - AI phân tích (cần LLM)
+**Use another Ollama model:**
 
 ```bash
-# Với Ollama (local, free)
-python cli.py analyze "D:/Courses/Your-Course"
-
-# Với OpenAI (paid, better quality)
-python cli.py analyze "D:/Courses/Your-Course" \
-  --llm openai \
-  --llm-model gpt-4o \
-  --llm-key sk-your-key
-
-# Với OpenAI-compatible API (LM Studio, vLLM)
-python cli.py analyze "D:/Courses/Your-Course" \
-  --llm openai \
-  --llm-model local-model \
-  --llm-url http://localhost:1234/v1
+python cli.py analyze "path/to/course" --llm-model MODEL_NAME
 ```
 
-Stage 4+5+6: Analyze → Synthesize → Render HTML
-
-⏱️ **Thời gian:** ~1-2 phút/bài với LLM
-
-### Full Pipeline
+**Use OpenAI.** The default model for this provider is `gpt-4o`.
 
 ```bash
-python cli.py distill "D:/Courses/Your-Course"
+python cli.py analyze "path/to/course" --llm openai --llm-key YOUR_API_KEY
 ```
 
-Chạy tất cả 6 stages liên tục.
-
-### Tùy chọn nâng cao
+**Use a local OpenAI-compatible server:**
 
 ```bash
-python cli.py distill "D:/Courses/Your-Course" \
-  --output ./my-notes \
-  --whisper-model large-v3 \
-  --llm ollama \
-  --llm-model qwen2.5:14b \
-  --llm-url http://localhost:11434
+python cli.py analyze "path/to/course" --llm openai --llm-model MODEL_NAME --llm-url http://localhost:1234/v1
 ```
 
----
+With a hosted provider, your lesson transcripts are sent to that provider. With a local model, they stay on your machine.
 
-## 🏗️ Kiến trúc
+**Stop and resume.** `process` records its progress after each file, so you can run the same command again after an interruption. Finished files are not read again, even if you change them. Delete the `_distilled` folder to start over.
 
-### 6-Stage Pipeline
+**Set the spoken language.** Whisper detects it automatically. To fix it, change `WHISPER_LANGUAGE` in [`config.py`](config.py), for example to `"en"` or `"vi"`.
 
-```
-┌─────────────────────────────────────────────────────────────────┐
-│                    DISTILLATION PIPELINE                        │
-├─────────────────────────────────────────────────────────────────┤
-│                                                                 │
-│  📁 Input Folder                                                │
-│       │                                                         │
-│       ▼                                                         │
-│  ┌─────────┐    ┌───────────┐    ┌───────────┐                  │
-│  │  SCAN   │───▶│  EXTRACT  │───▶│ NORMALIZE │                  │
-│  │ Stage 1 │    │  Stage 2  │    │  Stage 3  │                  │
-│  └─────────┘    └───────────┘    └───────────┘                  │
-│       │              │                │                         │
-│       │         Whisper OCR       Structure                     │
-│       │         PyMuPDF           Manifest                      │
-│       │         python-docx                                   │
-│       ▼              ▼                ▼                         │
-│  ┌─────────┐    ┌───────────┐    ┌───────────┐                  │
-│  │ ANALYZE │◀───│ SYNTHESIZE│◀───│  RENDER   │                  │
-│  │ Stage 4 │    │  Stage 5  │    │  Stage 6  │                  │
-│  └─────────┘    └───────────┘    └───────────┘                  │
-│       │              │                │                         │
-│       │         Course Map        HTML/MD                       │
-│       │         Concepts          Dashboard                     │
-│       ▼              ▼                ▼                         │
-│  📄 Notes      📊 Synthesis      🌐 HTML Output                 │
-│                                                                 │
-└─────────────────────────────────────────────────────────────────┘
-```
+## Output
 
-### Project Structure
+Everything except transcripts goes into `_distilled` inside the course folder. Transcripts (`.srt` and `.txt`) are saved next to each video or audio file.
 
-```
-Distillation-Course-Online/
-├── cli.py                      # CLI entry point (Click)
-├── config.py                   # Configuration
-├── requirements.txt            # Dependencies
-│
-├── course_distiller/           # Core package
-│   ├── __init__.py
-│   ├── scanner.py              # Stage 1: Scan folder structure
-│   ├── extractor.py            # Stage 2a: Single file extraction
-│   ├── batch_extractor.py      # Stage 2b: Batch extraction with RAM management
-│   ├── whisper_engine.py       # Whisper integration for audio/video
-│   ├── normalizer.py           # Stage 3: Normalize to lesson format
-│   ├── analyzer.py             # Stage 4: AI analysis of lessons
-│   ├── synthesizer.py          # Stage 5: Course-level synthesis
-│   ├── renderer.py             # Stage 6: Render to HTML/MD
-│   └── llm_provider.py         # LLM abstraction (Ollama/OpenAI)
-│
-├── docs/                       # Documentation
-├── output/                     # Default output directory
-└── README.md                   # This file
+```text
+your-course/
+├── 01-intro.mp4
+├── 01-intro.srt                  # transcript with timings
+├── 01-intro.txt                  # plain transcript
+└── _distilled/
+    ├── folder_structure.json     # scan result
+    ├── extraction_progress.json  # used to resume
+    ├── extracted/                # text from documents, images and code
+    ├── normalized/
+    │   ├── course.json
+    │   ├── lessons/              # one file per video or audio
+    │   └── supplementary/        # everything else
+    ├── notes/
+    │   ├── 00-course-overview.md
+    │   ├── 00-course-map.md
+    │   ├── 00-key-concepts.md
+    │   ├── 00-highlights.md
+    │   ├── 00-study-guide.md
+    │   ├── 00-questions.md
+    │   ├── lessons-index.json
+    │   └── lessons/              # one note per lesson
+    └── html/
+        ├── index.html            # start here
+        └── lessons/
 ```
 
-### Module Responsibilities
+## Folder structure
 
-| Module | Stage | Responsibility |
-|--------|-------|----------------|
-| `scanner.py` | 1 | Scan folder, detect files, classify types |
-| `batch_extractor.py` | 2 | Extract content: video→text, PDF→text, etc. |
-| `whisper_engine.py` | 2 | Whisper integration for audio/video transcription |
-| `normalizer.py` | 3 | Create structured lessons with frontmatter |
-| `analyzer.py` | 4 | AI analysis: summaries, key concepts, timestamps |
-| `synthesizer.py` | 5 | Course-level docs: overview, map, concepts |
-| `renderer.py` | 6 | Render to HTML with Mermaid diagrams |
-| `llm_provider.py` | - | Abstract LLM interface (Ollama/OpenAI) |
-
----
-
-## 📁 Output Structure
-
-```
-_distilled/
-├── folder_structure.json       # Scan results
-├── extraction_progress.json    # Resume state
-│
-├── normalized/
-│   ├── course.json             # Course manifest
-│   ├── lessons/                # Structured lesson files
-│   │   ├── 01-introduction.md
-│   │   ├── 02-marketing.md
-│   │   └── ...
-│   └── supplementary/          # Documents, notes
-│
-├── notes/
-│   ├── 00-course-overview.md   # 🎯 Tổng quan khoá học
-│   ├── 00-course-map.md        # 🗺️ Bản đồ kiến thức
-│   ├── 00-key-concepts.md      # 💡 Khái niệm chính
-│   ├── 00-highlights.md        # ⭐ Điểm nổi bật
-│   ├── 00-study-guide.md       # 📖 Lộ trình học
-│   ├── 00-questions.md         # ❓ Câu hỏi còn mở
-│   └── lessons/
-│       ├── 01-introduction.md
-│       └── ...
-│
-└── html/
-    └── index.html              # 🌐 Mở trong browser!
+```text
+course-distiller/
+├── cli.py                  # the commands described above
+├── config.py               # Whisper settings, file types, AI persona
+├── course_distiller/
+│   ├── scanner.py          # stage 1
+│   ├── extractor.py        # stage 2: one reader per file type
+│   ├── batch_extractor.py  # stage 2: queue, memory checks, resume
+│   ├── whisper_engine.py   # stage 2: transcription and subtitles
+│   ├── normalizer.py       # stage 3
+│   ├── analyzer.py         # stage 4
+│   ├── synthesizer.py      # stage 5
+│   ├── renderer.py         # stage 6
+│   └── llm_provider.py     # Ollama and OpenAI-compatible clients
+├── docs/                   # early design documents, in Vietnamese
+├── ocr_*.py                # separate experiments: OCR for scanned PDFs
+├── normalize_ocr.py        # one-off script written for a single course
+└── run_*.py                # one-off scripts with fixed paths
 ```
 
----
+Use `cli.py` for normal work. The other scripts in the root folder are not connected to it. The documents in [`docs/`](docs/) record the original plan, and some commands and features described there were never built or work differently now.
 
-## 🤖 LLM Providers
+## Limitations
 
-| Provider | Model mặc định | Cài đặt | Chi phí |
-|----------|---------------|---------|---------|
-| **Ollama** | qwen2.5:14b | `ollama serve` + `ollama pull qwen2.5:14b` | Miễn phí |
-| **OpenAI** | gpt-4o | Cần API key | ~$0.01/1K tokens |
-| **LM Studio** | local model | Run local server | Miễn phí |
-| **vLLM** | custom | Self-hosted | Miễn phí |
+Problems in the current code:
 
-### Dùng với OpenAI-compatible APIs
+- **PDF extraction fails.** Every PDF stops with `document closed`. Convert PDFs to `.docx` or `.txt` first.
+- **New transcripts need a second `process` run**, as explained in [Quick start](#quick-start).
+- **Documents do not reach the notes.** Text from documents, slides, images and code is saved in `normalized/supplementary/`, but `analyze` does not send it to the model. Notes are based on video and audio only.
+- **Files with the same name overwrite each other.** `Module 1/01-video.mp4` and `Module 2/01-video.mp4` both become `01-video.md`. Give files unique names before you start.
+- **An unreachable model is not reported as a failure.** `analyze` still finishes, and the notes contain `[LLM Error: ...]` instead of content. Check one note before relying on the rest.
+- **Some links in the HTML are broken.** From a lesson page, sidebar links do not resolve, and links between lessons point to `.md` files. Return to `index.html` to move around. Mermaid diagrams appear as code.
 
-```bash
-# LM Studio (localhost:1234)
-python cli.py analyze ./course --llm openai --llm-model local-model --llm-url http://localhost:1234/v1
+Limits of the approach:
 
-# vLLM (localhost:8000)
-python cli.py analyze ./course --llm openai --llm-model llama-3 --llm-url http://localhost:8000/v1
-```
+- Transcription runs on the CPU only. Changing the device in `config.py` has no effect on `process`.
+- Spreadsheets such as `.xlsx` are not supported.
+- The model receives transcripts without timings. Do not trust timestamps in the notes; use the `.srt` files.
+- If a lesson is longer than 80,000 characters, the middle part is left out of the analysis.
+- The quality of the notes depends on the transcript and the model. Check important points against the original lesson.
 
----
+Only process courses you have the right to use, and respect their terms before sharing any output.
 
-## 📊 Thời gian xử lý ước tính
+## Credits
 
-| Content Type | Số lượng | CPU | GPU |
-|--------------|----------|-----|-----|
-| Video 10 phút | 1 | ~3-5 phút | ~1-2 phút |
-| Video 1 giờ | 1 | ~15-20 phút | ~5-8 phút |
-| PDF 50 trang | 1 | ~10 giây | ~10 giây |
-| Full course (20 video) | - | ~2-3 giờ | ~45 phút |
+Built by [iamHTV](https://github.com/iamHTV) with [faster-whisper](https://github.com/SYSTRAN/faster-whisper) and OpenAI's [Whisper](https://github.com/openai/whisper) models, [PyMuPDF](https://github.com/pymupdf/PyMuPDF), [python-docx](https://github.com/python-openxml/python-docx), [python-pptx](https://github.com/scanny/python-pptx), [Tesseract](https://github.com/tesseract-ocr/tesseract), [Ollama](https://ollama.com/), [Click](https://click.palletsprojects.com/) and [Python-Markdown](https://python-markdown.github.io/).
 
-> 💡 **Tip:** Dùng `--whisper-model tiny` cho nhanh, `large-v3` cho chính xác.
-
----
-
-## 🎨 Customization
-
-### Đổi theme màu
-
-Sửa trong `course_distiller/renderer.py`:
-
-```python
-THEME = {
-    "primary": "#6366f1",      # Indigo
-    "accent": "#f59e0b",       # Amber
-    "bg": "#0f172a",           # Dark blue
-    "bg-card": "#1e293b",      # Card background
-}
-```
-
-### Thêm LLM provider
-
-Implement interface trong `course_distiller/llm_provider.py`:
-
-```python
-class MyProvider(LLMProvider):
-    async def generate(self, prompt: str, **kwargs) -> str:
-        # Your implementation
-        pass
-```
-
----
-
-## 🐛 Troubleshooting
-
-### Lỗi: "FFmpeg not found"
-
-```bash
-# Kiểm tra FFmpeg
-ffmpeg -version
-
-# Nếu chưa cài, download từ: https://ffmpeg.org/download.html
-# Hoặc dùng winget:
-winget install ffmpeg
-```
-
-### Lỗi: "CUDA out of memory"
-
-```bash
-# Dùng model nhỏ hơn
-python cli.py process ./course --whisper-model tiny
-
-# Hoặc dùng CPU
-set CUDA_VISIBLE_DEVICES=-1
-```
-
-### Lỗi: "Ollama connection refused"
-
-```bash
-# Start Ollama server
-ollama serve
-
-# Kiểm tra connection
-curl http://localhost:11434/api/tags
-```
-
-### Video transcribe bị lỗi language
-
-Đây là lỗi thường gặp với Whisper. Video đã được transcribe thành công, chỉ có metadata bị thiếu. Không ảnh hưởng đến kết quả.
-
----
-
-## 🛣️ Roadmap
-
-- [ ] 🌐 Multi-language support (Vietnamese, Japanese, Korean)
-- [ ] 🎯 Smart chunking cho video dài (>2 giờ)
-- [ ] 📊 Interactive charts trong HTML output
-- [ ] 🔄 Auto-update khi course folder thay đổi
-- [ ] 📱 PWA support cho mobile learning
-- [ ] 🤖 More LLM providers (Gemini, Claude, etc.)
-- [ ] 🎨 Theme customization UI
-- [ ] 📤 Export to Anki flashcards
-- [ ] 🔗 Notion/Obsidian integration
-
----
-
-## 🤝 Đóng góp
-
-Contributions are welcome! Please feel free to submit a Pull Request.
-
-1. Fork the repository
-2. Create your feature branch (`git checkout -b feature/amazing-feature`)
-3. Commit your changes (`git commit -m 'Add amazing feature'`)
-4. Push to the branch (`git push origin feature/amazing-feature`)
-5. Open a Pull Request
-
----
-
-## 📄 License
-
-This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
-
----
-
-## 🙏 Acknowledgments
-
-- [OpenAI Whisper](https://github.com/openai/whisper) - Speech recognition
-- [Faster Whisper](https://github.com/SYSTRAN/faster-whisper) - Optimized Whisper
-- [Mermaid.js](https://mermaid.js.org/) - Diagram generation
-- [Ollama](https://ollama.ai/) - Local LLM inference
-- [Click](https://click.palletsprojects.com/) - CLI framework
-- [Rich](https://rich.readthedocs.io/) - Terminal formatting
-
----
-
-## 📞 Contact
-
-- **GitHub:** [@iamHTV](https://github.com/iamHTV)
-- **Repository:** [Distillation-Course-Online](https://github.com/iamHTV/Distillation-Course-Online)
-
----
-
-<div align="center">
-
-**Made with ❤️ by [iamHTV](https://github.com/iamHTV)**
-
-⭐ Star this repo if you find it useful!
-
-</div>
+Bug reports and pull requests are welcome in the [issue tracker](https://github.com/iamHTV/course-distiller/issues).
